@@ -1,11 +1,9 @@
 # =============================================================================
 # Barman Cloud Plugin - ObjectStore definitions for the tarsedb cluster
 #
-# An ObjectStore tells the Barman Cloud Plugin WHERE to send base backups and
-# WAL archives (an S3-compatible bucket on MinIO) and HOW to connect to it.
-# A Postgres Cluster then refers to an ObjectStore by its metadata.name.
+# An ObjectStore tells the Barman Cloud Plugin WHERE to send base backups and WAL archives (an S3-compatible bucket on MinIO) and HOW to connect to it. A Postgres Cluster then refers to an ObjectStore by its metadata.name.
 #
-# Two stores are defined in this file:
+# Two stores are defined in this file: Note, these two object stores must be created in both the sites
 #   1. tarsedb-primaryobject-store  -> used by the primary site cluster
 #   2. tarsedb-drobject-store       -> used by the DR site cluster
 #
