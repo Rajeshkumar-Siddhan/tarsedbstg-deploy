@@ -26,12 +26,8 @@ metadata:
   name: tarsedb-primaryobject-store      # name the Cluster uses to refer to this store (barmanObjectName)
   namespace: tars-edb                    # must be the same namespace as the Postgres cluster and the secrets
 spec:
-  retentionPolicy: "14d"                 # keep backups needed to recover to any point in the last 14 days;
-                                         # older base backups and WAL files are deleted automatically
-                                         # (format: <number><d|w|m> = days / weeks / months)
-
-  instanceSidecarConfiguration:          # settings for the plugin sidecar container that the plugin adds
-                                         # to EVERY Postgres pod; it does the actual WAL archiving and backups
+  retentionPolicy: "14d"                 # keep backups needed to recover to any point in the last 14 days;  older base backups and WAL files are deleted automatically  (format: <number><d|w|m> = days / weeks / months)
+  instanceSidecarConfiguration:          # settings for the plugin sidecar container that the plugin adds to EVERY Postgres pod; it does the actual WAL archiving and backups
     resources:                           # CPU / memory for that sidecar container
       requests:                          # guaranteed amount, used by the scheduler to place the pod
         cpu: "500m"                      # 0.5 CPU core reserved
@@ -39,17 +35,12 @@ spec:
       limits:                            # maximum the sidecar may use
         cpu: "2000m"                     # up to 2 CPU cores (compression and parallel uploads are CPU heavy)
         memory: "1Gi"                    # up to 1 GiB; exceeding this gets the sidecar OOM-killed
-
   configuration:                         # connection and behaviour settings for the object storage
-    destinationPath: "s3://<bucketname>/"  # bucket (and optional folder) where backups are written;
-                                           # the plugin creates a sub-folder per cluster (server name)
-    endpointURL: "<endpoint_url>"        # MinIO URL, e.g. https://<minio-endpoint>:443
-                                         # (needed for any S3-compatible storage that is not AWS)
-
+    destinationPath: "s3://<bucketname>/"  # bucket (and optional folder) where backups are written; the plugin creates a sub-folder per cluster (server name)
+    endpointURL: "<endpoint_url>"        # MinIO URL, e.g. https://<minio-endpoint>:443 (needed for any S3-compatible storage that is not AWS)
     endpointCA:                          # CA certificate used to trust MinIO's HTTPS certificate
       name: tarsedb-s3-ca                # secret holding the CA bundle
       key: ca.crt                        # key inside that secret
-
     s3Credentials:                       # how to log in to the bucket
       accessKeyId:                       # MinIO access key (like a username)
         name: tarsedb-s3-creds           # secret holding the credentials
@@ -57,23 +48,16 @@ spec:
       secretAccessKey:                   # MinIO secret key (like a password)
         name: tarsedb-s3-creds           # same secret
         key: ACCESS_SECRET_KEY           # key inside the secret (case-sensitive)
-
     wal:                                 # settings for continuous WAL archiving
-      compression: snappy                # compress WAL files before upload; snappy = fast, light on CPU
-                                         # (other options: gzip, bzip2 - smaller files, more CPU)
-      maxParallel: 4                     # archive / restore up to 4 WAL files at the same time;
-                                         # helps keep up with high write load and speeds up recovery
-
+      compression: snappy                # compress WAL files before upload; snappy = fast, light on CPU (other options: gzip, bzip2 - smaller files, more CPU)
+      maxParallel: 4                     # archive / restore up to 4 WAL files at the same time; helps keep up with high write load and speeds up recovery
     data:                                # settings for base (full) backups
       compression: snappy                # compress backup files before upload
-      jobs: 4                            # number of parallel upload jobs for a base backup;
-                                         # higher = faster backup, more CPU / network usage
+      jobs: 4                            # number of parallel upload jobs for a base backup; higher = faster backup, more CPU / network usage
 ---
 # -----------------------------------------------------------------------------
 # 2. DR SITE OBJECT STORE
-#    Same settings as the primary store, under a different name, so the DR
-#    cluster has its own store to refer to. Change destinationPath and
-#    endpointURL if the DR site uses a different bucket or MinIO instance.
+#    Same settings as the primary store, under a different name, so the DR cluster has its own store to refer to. Change destinationPath and endpointURL if the DR site uses a different bucket or MinIO instance.
 # -----------------------------------------------------------------------------
 apiVersion: barmancloud.cnpg.io/v1       # API group/version of the Barman Cloud Plugin CRD
 kind: ObjectStore                        # resource type: an object storage destination for backups/WALs
@@ -82,7 +66,6 @@ metadata:
   namespace: tars-edb                    # must be the same namespace as the DR cluster and the secrets
 spec:
   retentionPolicy: "14d"                 # keep backups needed to recover to any point in the last 14 days
-
   instanceSidecarConfiguration:          # plugin sidecar container added to every DR Postgres pod
     resources:
       requests:
@@ -91,15 +74,12 @@ spec:
       limits:
         cpu: "2000m"                     # up to 2 CPU cores
         memory: "1Gi"                    # up to 1 GiB
-
   configuration:
     destinationPath: "s3://<bucketname>/"  # bucket for the DR site backups
     endpointURL: "<endpoint_url>"        # MinIO URL for the DR site
-
     endpointCA:                          # CA certificate to trust MinIO's HTTPS certificate
       name: tarsedb-s3-ca
       key: ca.crt
-
     s3Credentials:                       # MinIO login
       accessKeyId:
         name: tarsedb-s3-creds
@@ -107,11 +87,9 @@ spec:
       secretAccessKey:
         name: tarsedb-s3-creds
         key: ACCESS_SECRET_KEY
-
     wal:
       compression: snappy                # compress WAL files before upload
       maxParallel: 4                     # up to 4 WAL files archived / restored in parallel
-
     data:
       compression: snappy                # compress base backup files before upload
       jobs: 4                            # parallel upload jobs for a base backup
