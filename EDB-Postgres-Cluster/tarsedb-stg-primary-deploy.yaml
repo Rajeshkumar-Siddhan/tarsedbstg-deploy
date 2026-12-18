@@ -1,212 +1,117 @@
-apiVersion: barmancloud.cnpg.io/v1
-kind: ObjectStore
-metadata:
-  name: tarsedb-primaryobject-store
-  namespace: tars-edb
-spec:
-  retentionPolicy: "14d"
-  instanceSidecarConfiguration:
-    resources:
-      requests:
-        cpu: "500m"
-        memory: "500Mi"
-      limits:
-        cpu: "2000m"
-        memory: "1Gi"
-  configuration:
-    destinationPath: "s3://postgres-backup/"
-    endpointURL: "https://rtauevtrsbkpst1.ocptrsstg01.rtatestdom.local"
-    endpointCA:
-        name:   tarsedb-s3-ca
-        key:    ca.crt
-    s3Credentials:
-      accessKeyId:
-        name: tarsedb-s3-creds
-        key: ACCESS_KEY_ID
-      secretAccessKey:
-        name: tarsedb-s3-creds
-        key: ACCESS_SECRET_KEY
-    wal:
-      compression: snappy
-      maxParallel: 4
-    data:
-      compression: snappy
-      jobs: 4
----
-apiVersion: barmancloud.cnpg.io/v1
-kind: ObjectStore
-metadata:
-  name: tarsedb-drobject-store
-  namespace: tars-edb
-spec:
-  retentionPolicy: "14d"
-  instanceSidecarConfiguration:
-    resources:
-      requests:
-        cpu: "500m"
-        memory: "500Mi"
-      limits:
-        cpu: "2000m"
-        memory: "1Gi"
-  configuration:
-    destinationPath: "s3://postgres-backup/"
-    endpointURL: "https://rtauevtrsbkpst1.ocptrsstg01.rtatestdom.local"
-    endpointCA:
-        name:   tarsedb-s3-ca
-        key:    ca.crt
-    s3Credentials:
-      accessKeyId:
-        name: tarsedb-s3-creds
-        key: ACCESS_KEY_ID
-      secretAccessKey:
-        name: tarsedb-s3-creds
-        key: ACCESS_SECRET_KEY
-    wal:
-      compression: snappy
-      maxParallel: 4
-    data:
-      compression: snappy
-      jobs: 4
----
-apiVersion: postgresql.k8s.enterprisedb.io/v1
-kind: Cluster
-metadata:
-  name: tarsedb
-  namespace: tars-edb
-spec:
-  instances: 3
-  imageName: image-registry.openshift-image-registry.svc:5000/tars-images/edb-postgresql:18.6-standard-ubi9
-  primaryUpdateStrategy: unsupervised
-  primaryUpdateMethod: switchover
-  bootstrap:
-    initdb:
-      dataChecksums: true
-  replica:
-    primary: tarsedb
-    source: tarsedbdr
-  externalClusters:
-    - name: tarsedb
-      plugin:
-        name: barman-cloud.cloudnative-pg.io
-        parameters:
-          barmanObjectName: tarsedb-primaryobject-store
-          serverName: tarsedb
-    - name: tarsedbdr
-      plugin:
-        name: barman-cloud.cloudnative-pg.io
-        parameters:
-          barmanObjectName: tarsedb-drobject-store
-          serverName: tarsedbdr
-  plugins:
-    - name: barman-cloud.cloudnative-pg.io
-      isWALArchiver: true
-      parameters:
-        barmanObjectName: tarsedb-primaryobject-store
-        serverName: tarsedb
-  storage:
-    size: 100Gi
-  walStorage:
-    size: 20Gi
-  resources:
-    requests:
-      memory: "16Gi"
-      cpu: "1"
-    limits:
-      memory: "16Gi"
-      cpu: "1"
-  postgresql:
-    parameters:
-      max_connections: "200"
-      shared_buffers: "4GB"
-      effective_cache_size: "12GB"
-      work_mem: "8MB"
-      maintenance_work_mem: "1GB"
-      autovacuum_work_mem: "512MB"
-      min_wal_size: "2GB"
-      max_wal_size: "3GB"
-      max_replication_slots: "10"
-      wal_sender_timeout: "30s"
-      wal_receiver_timeout: "30s"
-      max_worker_processes: "8"    #set to 60 if this is target for logical replication 
-      #max_active_replication_origins: "40" 
-      #max_logical_replication_workers: "40"
-      max_parallel_workers: "2"
-      random_page_cost: "1.1"
-      effective_io_concurrency: "100"
-      maintenance_io_concurrency: "100"
-      log_min_duration_statement: "5s"
-      log_statement: "ddl"
-      log_lock_waits: "on"
-      log_temp_files: "0"
-      track_io_timing: "on"
-      lc_messages: "C"
-      lc_monetary: "en_US.UTF-8"
-      lc_numeric: "en_US.UTF-8"
-      lc_time: "en_US.UTF-8"
-      pgaudit.log: "none"
-      autovacuum_vacuum_scale_factor: "0.05"
-      autovacuum_vacuum_insert_scale_factor: "0.05"
-      autovacuum_analyze_scale_factor: "0.05"
-      autovacuum_vacuum_cost_limit: "800"
----
-apiVersion: postgresql.k8s.enterprisedb.io/v1
-kind: Pooler
-metadata:
-  name: tarsedb-pgbouncer-rw
-  namespace: tars-edb
-spec:
-  cluster:
-    name: tarsedb
-  instances: 2
-  type: rw
-  pgbouncer:
-    poolMode: session
-    parameters:
-      max_client_conn: "400"
-      max_db_connections: "200"
-      ignore_startup_parameters: "extra_float_digits,options"
-  template:
-    spec:
-      containers:
-        - name: pgbouncer
-          image: image-registry.openshift-image-registry.svc:5000/tars-images/pgbouncer:1.25.2-ubi9
-          resources:
-            requests:
-              cpu: "200m"
-              memory: "256Mi"
----
-apiVersion: monitoring.coreos.com/v1
-kind: PodMonitor
-metadata:
-  name: tarsedb
-  namespace: tars-edb
-spec:
-  selector:
-    matchLabels:
-      k8s.enterprisedb.io/cluster: tarsedb
-  podMetricsEndpoints:
-    - port: metrics
-      metricRelabelings:
-        - action: replace
-          sourceLabels: [__name__]
-          regex: 'cnp_(.*)'
-          targetLabel: __name__
-          replacement: 'cnpg_$1'
----
-apiVersion: postgresql.k8s.enterprisedb.io/v1
-kind: ScheduledBackup
-metadata:
-  name: fullbackup-tarsedb
-  namespace: tars-edb
-spec:
-  schedule: "0 0 2 * * 0,3"
-  immediate: true
-  backupOwnerReference: self
-  cluster:
-    name: tarsedb
-  target: prefer-standby
-  method: plugin
-  pluginConfiguration:
-    name: barman-cloud.cloudnative-pg.io
----
+# =============================================================================
+# Barman Cloud Plugin - ObjectStore definitions for the tarsedb cluster
+#
+# An ObjectStore tells the Barman Cloud Plugin WHERE to send base backups and
+# WAL archives (an S3-compatible bucket on MinIO) and HOW to connect to it.
+# A Postgres Cluster then refers to an ObjectStore by its metadata.name.
+#
+# Two stores are defined in this file:
+#   1. tarsedb-primaryobject-store  -> used by the primary site cluster
+#   2. tarsedb-drobject-store       -> used by the DR site cluster
+#
+# Pre-requisites (see the Secrets folder):
+#   - tarsedb-s3-ca     : MinIO CA bundle (key: ca.crt)
+#   - tarsedb-s3-creds  : MinIO access key / secret key
+#
+# Apply:   oc apply -f tarsedb-objectstore.yaml
+# Verify:  oc get objectstores.barmancloud.cnpg.io -n tars-edb
+# =============================================================================
 
+# -----------------------------------------------------------------------------
+# 1. PRIMARY SITE OBJECT STORE
+# -----------------------------------------------------------------------------
+apiVersion: barmancloud.cnpg.io/v1       # API group/version of the Barman Cloud Plugin CRD
+kind: ObjectStore                        # resource type: an object storage destination for backups/WALs
+metadata:
+  name: tarsedb-primaryobject-store      # name the Cluster uses to refer to this store (barmanObjectName)
+  namespace: tars-edb                    # must be the same namespace as the Postgres cluster and the secrets
+spec:
+  retentionPolicy: "14d"                 # keep backups needed to recover to any point in the last 14 days;
+                                         # older base backups and WAL files are deleted automatically
+                                         # (format: <number><d|w|m> = days / weeks / months)
+
+  instanceSidecarConfiguration:          # settings for the plugin sidecar container that the plugin adds
+                                         # to EVERY Postgres pod; it does the actual WAL archiving and backups
+    resources:                           # CPU / memory for that sidecar container
+      requests:                          # guaranteed amount, used by the scheduler to place the pod
+        cpu: "500m"                      # 0.5 CPU core reserved
+        memory: "500Mi"                  # 500 MiB memory reserved
+      limits:                            # maximum the sidecar may use
+        cpu: "2000m"                     # up to 2 CPU cores (compression and parallel uploads are CPU heavy)
+        memory: "1Gi"                    # up to 1 GiB; exceeding this gets the sidecar OOM-killed
+
+  configuration:                         # connection and behaviour settings for the object storage
+    destinationPath: "s3://<bucketname>/"  # bucket (and optional folder) where backups are written;
+                                           # the plugin creates a sub-folder per cluster (server name)
+    endpointURL: "<endpoint_url>"        # MinIO URL, e.g. https://<minio-endpoint>:443
+                                         # (needed for any S3-compatible storage that is not AWS)
+
+    endpointCA:                          # CA certificate used to trust MinIO's HTTPS certificate
+      name: tarsedb-s3-ca                # secret holding the CA bundle
+      key: ca.crt                        # key inside that secret
+
+    s3Credentials:                       # how to log in to the bucket
+      accessKeyId:                       # MinIO access key (like a username)
+        name: tarsedb-s3-creds           # secret holding the credentials
+        key: ACCESS_KEY_ID               # key inside the secret (case-sensitive)
+      secretAccessKey:                   # MinIO secret key (like a password)
+        name: tarsedb-s3-creds           # same secret
+        key: ACCESS_SECRET_KEY           # key inside the secret (case-sensitive)
+
+    wal:                                 # settings for continuous WAL archiving
+      compression: snappy                # compress WAL files before upload; snappy = fast, light on CPU
+                                         # (other options: gzip, bzip2 - smaller files, more CPU)
+      maxParallel: 4                     # archive / restore up to 4 WAL files at the same time;
+                                         # helps keep up with high write load and speeds up recovery
+
+    data:                                # settings for base (full) backups
+      compression: snappy                # compress backup files before upload
+      jobs: 4                            # number of parallel upload jobs for a base backup;
+                                         # higher = faster backup, more CPU / network usage
+---
+# -----------------------------------------------------------------------------
+# 2. DR SITE OBJECT STORE
+#    Same settings as the primary store, under a different name, so the DR
+#    cluster has its own store to refer to. Change destinationPath and
+#    endpointURL if the DR site uses a different bucket or MinIO instance.
+# -----------------------------------------------------------------------------
+apiVersion: barmancloud.cnpg.io/v1       # API group/version of the Barman Cloud Plugin CRD
+kind: ObjectStore                        # resource type: an object storage destination for backups/WALs
+metadata:
+  name: tarsedb-drobject-store           # name the DR Cluster uses to refer to this store
+  namespace: tars-edb                    # must be the same namespace as the DR cluster and the secrets
+spec:
+  retentionPolicy: "14d"                 # keep backups needed to recover to any point in the last 14 days
+
+  instanceSidecarConfiguration:          # plugin sidecar container added to every DR Postgres pod
+    resources:
+      requests:
+        cpu: "500m"                      # 0.5 CPU core reserved
+        memory: "500Mi"                  # 500 MiB memory reserved
+      limits:
+        cpu: "2000m"                     # up to 2 CPU cores
+        memory: "1Gi"                    # up to 1 GiB
+
+  configuration:
+    destinationPath: "s3://<bucketname>/"  # bucket for the DR site backups
+    endpointURL: "<endpoint_url>"        # MinIO URL for the DR site
+
+    endpointCA:                          # CA certificate to trust MinIO's HTTPS certificate
+      name: tarsedb-s3-ca
+      key: ca.crt
+
+    s3Credentials:                       # MinIO login
+      accessKeyId:
+        name: tarsedb-s3-creds
+        key: ACCESS_KEY_ID
+      secretAccessKey:
+        name: tarsedb-s3-creds
+        key: ACCESS_SECRET_KEY
+
+    wal:
+      compression: snappy                # compress WAL files before upload
+      maxParallel: 4                     # up to 4 WAL files archived / restored in parallel
+
+    data:
+      compression: snappy                # compress base backup files before upload
+      jobs: 4                            # parallel upload jobs for a base backup
